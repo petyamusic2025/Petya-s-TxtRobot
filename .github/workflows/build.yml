@@ -24,12 +24,13 @@ jobs:
           gradle-version: '8.7'
 
       - name: APK építése
-        run: gradle :app:assembleRelease :links:assembleRelease --no-daemon --stacktrace
+        run: gradle :app:assembleRelease :links:assembleRelease :midilist:assembleRelease --no-daemon --stacktrace
 
       - name: APK átnevezése
         run: |
           cp app/build/outputs/apk/release/app-release.apk Petya-TxtRobot.apk
           cp links/build/outputs/apk/release/links-release.apk Petya-Linktar.apk
+          cp midilist/build/outputs/apk/release/midilist-release.apk Petya-MidiLista.apk
 
       - name: Feltöltés a Releases-be
         uses: softprops/action-gh-release@v2
@@ -39,6 +40,7 @@ jobs:
           files: |
             Petya-TxtRobot.apk
             Petya-Linktar.apk
+            Petya-MidiLista.apk
           make_latest: true
 
       - uses: actions/upload-artifact@v4
@@ -47,3 +49,4 @@ jobs:
           path: |
             Petya-TxtRobot.apk
             Petya-Linktar.apk
+            Petya-MidiLista.apk
