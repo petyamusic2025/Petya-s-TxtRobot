@@ -171,7 +171,12 @@ const A = window.Android || {
   getClipboard(){ return ''; }, toast(m){ console.log('TOAST',m); }, isQuick(){ return false; }, close(){ console.log('CLOSE'); }, openUrl(){}, version(){ return 'teszt'; }
 };
 const $ = id => document.getElementById(id);
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+const waiting = {}; let waitSeq = 0;
+window.__delayDone = id => { const r = waiting[id]; if (r){ delete waiting[id]; r(); } };
+const sleep = ms => new Promise(r => {
+  if (!A.delay){ setTimeout(r, ms); return; }
+  const id = 'w' + (++waitSeq); waiting[id] = r; A.delay(id, Math.round(ms));
+});
 const QUICK = !!A.isQuick();
 
 // ------------------------------------------------------------ Beállítások
@@ -599,7 +604,7 @@ window.onBack = () => {
   if (!$('vis').classList.contains('hidden')){ closeVisual(); return true; }
   if (QUICK) return false;
   if (!$('secEdit').classList.contains('hidden')){ closeEditor(); return true; }
-  if (running){ cancelFlag = true; return true; }
+  if (running){ if (A.minimize) A.minimize(); return true; }   // letöltés közben a Vissza csak a háttérbe teszi
   return false;
 };
 
@@ -766,11 +771,23 @@ async function previewSong(i){
   } catch(e){ setStatus('Hiba: ' + e.message, true); }
 }
 
+// Hálózati hiba esetén (pl. váltás Wi-Fi és mobilnet között) még kétszer próbálkozik
+async function fetchRetry(url){
+  for (let n = 0; ; n++){
+    try { return await fetchPage(url); }
+    catch(e){
+      if (n >= 2 || cancelFlag || /^HTTP 4(?!29)/.test(e.message)) throw e;
+      await sleep(n ? 20000 : 5000);
+    }
+  }
+}
+
 async function runDownload(){
   const list = activeSongs().filter(s => s.checked);
   if (!list.length) return;
   const folders = new Set();
   running = true; cancelFlag = false; updateCount();
+  if (A.bgStart) A.bgStart();
   show('progressBox', true); $('log').textContent = '';
   let ok = 0, skip = 0, fail = 0, i = 0, lastPath = '';
   const log = m => { $('log').textContent = m + '\n' + $('log').textContent; };
@@ -785,8 +802,9 @@ async function runDownload(){
       skip++; s.state = 'done'; log('⏭ ' + s.title + ' (már megvan)');
       continue;
     }
+    if (A.bgProgress) A.bgProgress($('progText').textContent, i - 1, list.length);
     try {
-      const r = await fetchPage(s.url);
+      const r = await fetchRetry(s.url);
       const lyr = extractLyrics(parseDoc(r.html, r.url));
       if (!lyr.text || lyr.lines < 2) throw new Error('nem találtam szöveget');
       lastPath = saveOne(artist, s.title, lyr.text);
@@ -802,6 +820,7 @@ async function runDownload(){
   const where = 'Documents/' + S.baseFolder + (fl.length === 1 ? '/' + fl[0] : fl.length > 1 ? ' (' + fl.length + ' előadó mappája)' : '');
   $('progText').textContent = (cancelFlag ? 'Leállítva. ' : 'Kész! ') + ok + ' mentve' + (skip ? ', ' + skip + ' kihagyva' : '') + (fail ? ', ' + fail + ' hiba' : '') + '.\nHely: ' + where;
   running = false; renderList();
+  if (A.bgStop) A.bgStop($('progText').textContent.split('\n')[0]);
   toast(ok + ' dalszöveg mentve');
 }
 

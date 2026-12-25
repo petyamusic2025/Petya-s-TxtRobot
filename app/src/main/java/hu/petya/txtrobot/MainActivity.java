@@ -15,6 +15,10 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.provider.MediaStore;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
@@ -54,6 +58,8 @@ public class MainActivity extends Activity {
     private Intent pendingIntent;
     private final ExecutorService pool = Executors.newFixedThreadPool(3);
     private SharedPreferences prefs;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean downloading = false;
 
     /** A szövegkijelölő menüből indított gyors mentés felülírja. */
     protected boolean isQuickMode() {
@@ -74,6 +80,8 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(true);
         s.setTextZoom(100);
         web.addJavascriptInterface(new Bridge(), "Android");
+        // A weboldal-motor lezárt képernyőnél se kapjon alacsonyabb prioritást
+        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String url) {
@@ -139,12 +147,27 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         pool.shutdownNow();
+        handler.removeCallbacksAndMessages(null);
+        if (downloading) stopService(new Intent(this, DownloadService.class));
         super.onDestroy();
     }
 
     private void openExternal(String url) {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Egyszer megkérdezi, hogy az app kivehető-e az akkumulátorkímélés alól. */
+    @SuppressWarnings("BatteryLife")
+    private void askBattery() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm.isIgnoringBatteryOptimizations(getPackageName()) || prefs.getBoolean("askedBattery", false)) return;
+            prefs.edit().putBoolean("askedBattery", true).apply();
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())));
         } catch (Exception ignored) {
         }
     }
@@ -388,6 +411,50 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void openUrl(String url) {
             runOnUiThread(() -> openExternal(url));
+        }
+
+        /** Várakozás natív időzítővel: a JavaScript saját időzítője lezárt képernyőnél lelassul. */
+        @JavascriptInterface
+        public void delay(final String id, final int ms) {
+            handler.postDelayed(() -> web.evaluateJavascript(
+                    "window.__delayDone(" + JSONObject.quote(id) + ")", null), ms);
+        }
+
+        @JavascriptInterface
+        public void bgStart() {
+            runOnUiThread(() -> {
+                downloading = true;
+                if (Build.VERSION.SDK_INT >= 33
+                        && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
+                }
+                try {
+                    startForegroundService(new Intent(MainActivity.this, DownloadService.class));
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "Háttérletöltés nem indult: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+                askBattery();
+            });
+        }
+
+        @JavascriptInterface
+        public void bgProgress(final String text, final int done, final int total) {
+            runOnUiThread(() -> {
+                if (downloading) DownloadService.progress(MainActivity.this, text, done, total);
+            });
+        }
+
+        @JavascriptInterface
+        public void bgStop(final String text) {
+            runOnUiThread(() -> {
+                downloading = false;
+                DownloadService.finished(MainActivity.this, text);
+            });
+        }
+
+        @JavascriptInterface
+        public void minimize() {
+            runOnUiThread(() -> moveTaskToBack(true));
         }
 
         @JavascriptInterface
