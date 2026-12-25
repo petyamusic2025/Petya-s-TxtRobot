@@ -24,20 +24,26 @@ jobs:
           gradle-version: '8.7'
 
       - name: APK építése
-        run: gradle :app:assembleRelease --no-daemon --stacktrace
+        run: gradle :app:assembleRelease :links:assembleRelease --no-daemon --stacktrace
 
       - name: APK átnevezése
-        run: cp app/build/outputs/apk/release/app-release.apk Petya-TxtRobot.apk
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk Petya-TxtRobot.apk
+          cp links/build/outputs/apk/release/links-release.apk Petya-Linktar.apk
 
       - name: Feltöltés a Releases-be
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: Petya TxtRobot 1.0.${{ github.run_number }}
-          files: Petya-TxtRobot.apk
+          files: |
+            Petya-TxtRobot.apk
+            Petya-Linktar.apk
           make_latest: true
 
       - uses: actions/upload-artifact@v4
         with:
           name: Petya-TxtRobot
-          path: Petya-TxtRobot.apk
+          path: |
+            Petya-TxtRobot.apk
+            Petya-Linktar.apk

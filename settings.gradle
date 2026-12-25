@@ -13,3 +13,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = 'PetyaTxtRobot'
 include ':app'
+include ':links'

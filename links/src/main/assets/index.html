@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="hu"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f5f9;color:#1b2236;font:16px/1.4 system-ui,Roboto,sans-serif}
+header{background:#0b6e4f;color:#fff;padding:12px;position:sticky;top:0}
+header b{font-size:18px}
+input{width:100%;font:inherit;padding:11px 12px;border:1px solid #d9dde8;border-radius:10px;background:#fff}
+header input{margin-top:10px;border:0}
+main{padding:12px;max-width:720px;margin:0 auto}
+.card{background:#fff;border:1px solid #e3e6ef;border-radius:14px;padding:12px;margin-bottom:10px}
+.card input{margin-bottom:8px}
+button{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:#e8f1ee;color:#0b6e4f}
+.primary{background:#0b6e4f;color:#fff;font-weight:600}
+.row{display:flex;gap:8px}.row>button{flex:1}
+.item{display:flex;align-items:center;gap:6px;padding:0;overflow:hidden}
+.item .go{flex:1;min-width:0;text-align:left;background:none;color:inherit;padding:12px}
+.go b{display:block}.go small{display:block;color:#1c5fd4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .mini{background:none;padding:12px 9px}
+.hidden{display:none}
+#empty{color:#6b7389;text-align:center;padding:20px}
+</style></head><body>
+<header><b>Petya Linktár</b><input id="q" type="search" placeholder="Keresés név alapján…"></header>
+<main>
+<div class="row" style="margin-bottom:10px"><button id="add" class="primary">+ Új link</button><button id="exp">Mentés fájlba</button><button id="imp">Betöltés fájlból</button></div>
+<div id="form" class="card hidden">
+  <input id="name" placeholder="Név">
+  <input id="url" type="url" placeholder="https://…" autocapitalize="off">
+  <div class="row"><button id="cancel">Mégse</button><button id="ok" class="primary">Mentés</button></div>
+</div>
+<div id="list"></div>
+<div id="empty"></div>
+</main>
+<script>
+const A = window.Android, $ = id => document.getElementById(id);
+let links = []; try { links = JSON.parse(A.load()) || []; } catch(e){}
+let editing = null;
+const fold = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');
+const fix = u => { u = u.trim(); return !u ? '' : /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(u) ? u : 'https://' + u; };
+const web = u => /^https?:\/\//i.test(u);
+function store(){ A.save(JSON.stringify(links)); }
+function render(){
+  const q = fold($('q').value.trim()), box = $('list'); box.textContent = '';
+  const shown = links.filter(l => fold(l.name).includes(q)).sort((a,b) => a.name.localeCompare(b.name,'hu'));
+  for (const l of shown){
+    const d = document.createElement('div'); d.className = 'card item';
+    const go = document.createElement('button'); go.className = 'go';
+    const n = document.createElement('b'), u = document.createElement('small'); n.textContent = l.name; u.textContent = l.url;
+    go.append(n,u); go.onclick = () => A.open(l.url);
+    const ed = document.createElement('button'); ed.className = 'mini'; ed.textContent = '✏️'; ed.onclick = () => openForm(l);
+    const rm = document.createElement('button'); rm.className = 'mini'; rm.textContent = '🗑️';
+    rm.onclick = () => { if (confirm('Törlöd ezt: ' + l.name + '?')){ links = links.filter(x => x !== l); if (editing === l) closeForm(); store(); render(); } };
+    d.append(go,ed,rm); box.appendChild(d);
+  }
+  $('empty').textContent = shown.length ? '' : links.length ? 'Nincs ilyen nevű link.' : 'Még nincs link. Nyomj a „+ Új link” gombra, vagy a böngészőben: Megosztás → Linktár.';
+}
+function openForm(l, name, url){
+  editing = l || null;
+  $('name').value = l ? l.name : (name || '');
+  $('url').value = l ? l.url : (url || '');
+  $('form').classList.remove('hidden'); window.scrollTo(0,0); $('name').focus();
+}
+function closeForm(){ editing = null; $('form').classList.add('hidden'); }
+$('add').onclick = () => openForm();
+$('cancel').onclick = closeForm;
+$('ok').onclick = () => {
+  const url = fix($('url').value), name = $('name').value.replace(/\s+/g,' ').trim() || url;
+  if (!web(url) || /\s/.test(url)){ A.toast('Adj meg egy érvényes linket'); return; }
+  if (editing){ editing.name = name; editing.url = url; } else links.push({name, url});
+  store(); closeForm(); $('q').value = ''; render();
+};
+$('q').oninput = render;
+$('exp').onclick = () => {
+  if (!links.length){ A.toast('Nincs mit menteni'); return; }
+  const p = A.export(links.map(l => l.name + '\n' + l.url + '\n').join('\n'));
+  A.toast(p ? 'Mentve: ' + p : 'Nem sikerült a mentés');
+};
+$('imp').onclick = () => A.pickFile();
+function onImport(text){
+  let name = '', added = 0;
+  for (const raw of text.replace(/^\ufeff/,'').split(/\r?\n/)){
+    const s = raw.trim(); if (!s) continue;
+    if (web(s) && !/\s/.test(s)){
+      if (!links.some(l => l.url === s && l.name === (name || s))){ links.push({name: name || s, url: s}); added++; }
+      name = '';
+    } else name = s;
+  }
+  store(); render(); A.toast(added + ' link betöltve');
+}
+function onShare(text, subject){
+  const m = text.match(/https?:\/\/\S+/); if (!m){ A.toast('Nem találtam linket'); return; }
+  const rest = text.replace(m[0],'').trim();
+  openForm(null, subject || rest.slice(0,80), m[0]);
+}
+render();
+</script></body></html>
