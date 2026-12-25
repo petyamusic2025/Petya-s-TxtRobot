@@ -48,10 +48,11 @@ function render(){
     const go = document.createElement('button'); go.className = 'go';
     const n = document.createElement('b'), u = document.createElement('small'); n.textContent = l.name; u.textContent = l.url;
     go.append(n,u); go.onclick = () => A.open(l.url);
+    const cp = document.createElement('button'); cp.className = 'mini copy'; cp.textContent = '📋'; cp.title = 'Link másolása'; cp.onclick = () => A.copy(l.url);
     const ed = document.createElement('button'); ed.className = 'mini'; ed.textContent = '✏️'; ed.onclick = () => openForm(l);
     const rm = document.createElement('button'); rm.className = 'mini'; rm.textContent = '🗑️';
     rm.onclick = () => { if (confirm('Törlöd ezt: ' + l.name + '?')){ links = links.filter(x => x !== l); if (editing === l) closeForm(); store(); render(); } };
-    d.append(go,ed,rm); box.appendChild(d);
+    d.append(go,cp,ed,rm); box.appendChild(d);
   }
   $('empty').textContent = shown.length ? '' : links.length ? 'Nincs ilyen nevű link.' : 'Még nincs link. Nyomj a „+ Új link” gombra, vagy a böngészőben: Megosztás → Linktár.';
 }
