@@ -27,6 +27,8 @@ public class MainActivity extends Activity {
     private TextView info;
     private Button pick, share;
     private Uri saved;
+    private Uri songList;
+    private Button listBtn, sortBtn;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -36,7 +38,7 @@ public class MainActivity extends Activity {
         int p = (int) (16 * getResources().getDisplayMetrics().density);
         root.setPadding(p, p, p, p);
         pick = new Button(this);
-        pick.setText("ZIP kiválasztása");
+        pick.setText("Csak MIDI névlista készítése");
         pick.setOnClickListener(v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 1));
         share = new Button(this);
@@ -49,7 +51,16 @@ public class MainActivity extends Activity {
         info = new TextView(this);
         info.setTextSize(15);
         info.setPadding(0, p, 0, 0);
-        info.setText("Válaszd ki a mentés ZIP fájlját. A MIDI/KAR fájlok nevét egy TXT-be gyűjtöm.");
+        info.setText("Rendezés: töltsd be a dallistát (soronként „Előadó - Cím”), majd válaszd ki a mentés ZIP fájlját.");
+        listBtn = new Button(this);
+        listBtn.setText("1. Dallista betöltése (TXT)");
+        listBtn.setOnClickListener(v -> open(2, "text/*"));
+        sortBtn = new Button(this);
+        sortBtn.setText("2. MIDI ZIP kiválasztása és rendezés");
+        sortBtn.setEnabled(false);
+        sortBtn.setOnClickListener(v -> open(3, "*/*"));
+        root.addView(listBtn);
+        root.addView(sortBtn);
         root.addView(pick);
         root.addView(share);
         root.addView(info);
@@ -58,9 +69,52 @@ public class MainActivity extends Activity {
         setContentView(sv);
     }
 
+    private void open(int req, String type) {
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType(type), req);
+    }
+
+    private void busy(boolean on) {
+        listBtn.setEnabled(!on);
+        sortBtn.setEnabled(!on && songList != null);
+        pick.setEnabled(!on);
+        if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private void sort(Uri zip) {
+        busy(true);
+        info.setText("Indítás…");
+        Uri list = songList;
+        new Thread(() -> {
+            String msg;
+            try {
+                if (Build.VERSION.SDK_INT < 29) msg = "Ehhez Android 10 vagy újabb kell.";
+                else msg = new Sorter(getContentResolver(), m -> runOnUiThread(() -> info.setText(m))).run(list, zip);
+            } catch (Throwable e) {
+                msg = "Hiba: " + e.getMessage();
+            }
+            String m = msg;
+            runOnUiThread(() -> {
+                info.setText(m);
+                busy(false);
+            });
+        }).start();
+    }
+
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
-        if (req != 1 || res != RESULT_OK || data == null || data.getData() == null) return;
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
+        if (req == 2) {
+            songList = data.getData();
+            sortBtn.setEnabled(true);
+            info.setText("Dallista betöltve. Most válaszd ki a MIDI ZIP fájlt.");
+            return;
+        }
+        if (req == 3) {
+            if (songList != null) sort(data.getData());
+            return;
+        }
         Uri zip = data.getData();
         pick.setEnabled(false);
         share.setEnabled(false);
