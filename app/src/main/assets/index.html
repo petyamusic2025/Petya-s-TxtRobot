@@ -141,6 +141,19 @@ ul#songList li.grp .gc{font-size:12px;color:var(--muted);white-space:nowrap}
     </div>
   </section>
 
+  <section id="secAk" class="card">
+    <div class="edit-head"><b>🎸 Akkordos csere</b></div>
+    <div class="hint">A saját szöveged marad, az akkordok a pesmarica.rs és a tacnaharmonija.rs oldalról kerülnek rá. Az eredeti fájlok nem változnak.</div>
+    <button id="akPick" class="ghost wide">Mappa kiválasztása</button>
+    <div id="akInfo" class="hint"></div>
+    <label>Hány dal most? (0 = mind)</label>
+    <input id="akLimit" type="number" min="0" step="10" value="20">
+    <button id="akStart" class="primary wide" disabled>Akkordok keresése</button>
+    <button id="akStop" class="ghost wide hidden">Leállítás</button>
+    <div id="akProg" class="status"></div>
+    <div id="akLog" class="log"></div>
+  </section>
+
   <section id="secHelp" class="card help">
     <b>Használat</b>
     <p><b>1. Kijelölt szöveg:</b> a böngészőben jelöld ki a dalszöveget, majd a felugró menüben (⋮) válaszd a <b>Mentés TXT-be</b> pontot.</p>
@@ -975,5 +988,7 @@ $('setSave').onclick = () => {
   if (QUICK){ show('secLink', false); show('secHelp', false); }
 })();
 </script>
+<script src="akkord.js"></script>
+<script src="akkord-ui.js"></script>
 </body>
 </html>

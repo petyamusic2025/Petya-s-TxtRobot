@@ -18,6 +18,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.provider.MediaStore;
 import android.webkit.JavascriptInterface;
@@ -27,6 +28,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -270,11 +272,14 @@ public class MainActivity extends Activity {
     }
 
     private String writeFile(String sub, String rawName, String content) throws IOException {
+        return writeInto(dirPart(sub), rawName, content);
+    }
+
+    private String writeInto(String dir, String rawName, String content) throws IOException {
         String name = safe(rawName);
         if (name.isEmpty()) name = "dalszoveg.txt";
         if (!name.toLowerCase().endsWith(".txt")) name += ".txt";
         byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
-        String dir = dirPart(sub);
 
         if (Build.VERSION.SDK_INT >= 29) {
             String rel = Environment.DIRECTORY_DOCUMENTS + "/" + dir + "/";
@@ -306,15 +311,73 @@ public class MainActivity extends Activity {
     }
 
     private boolean exists(String sub, String rawName) {
+        return existsIn(dirPart(sub), rawName);
+    }
+
+    private boolean existsIn(String dir, String rawName) {
         String name = safe(rawName);
         if (!name.toLowerCase().endsWith(".txt")) name += ".txt";
-        String dir = dirPart(sub);
         if (Build.VERSION.SDK_INT >= 29) {
             String rel = Environment.DIRECTORY_DOCUMENTS + "/" + dir + "/";
             return findExisting(getContentResolver(), MediaStore.Files.getContentUri("external"), rel, name) != null;
         }
         File f = new File(new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), dir), name);
         return f.exists();
+    }
+
+    // ---------------------------------------------------------------- Akkordos csere: forrásmappa
+
+    private static final int PICK_FOLDER = 7;
+    private Uri tree;
+
+    @Override
+    protected void onActivityResult(int req, int result, Intent data) {
+        super.onActivityResult(req, result, data);
+        if (req != PICK_FOLDER || result != RESULT_OK || data == null || data.getData() == null) return;
+        tree = data.getData();
+        pool.submit(() -> {
+            JSONArray out = new JSONArray();
+            String name = "Mappa";
+            try {
+                String rootId = DocumentsContract.getTreeDocumentId(tree);
+                String[] parts = rootId.split("[:/]");
+                if (parts.length > 0) name = parts[parts.length - 1];
+                listTxt(rootId, "", out, 0);
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "Nem olvasható a mappa: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+            final String js = "window.onFolder && window.onFolder(" + JSONObject.quote(name) + ","
+                    + JSONObject.quote(out.toString()) + ")";
+            runOnUiThread(() -> web.evaluateJavascript(js, null));
+        });
+    }
+
+    private void listTxt(String docId, String rel, JSONArray out, int depth) throws Exception {
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId);
+        try (Cursor c = getContentResolver().query(children, new String[]{
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE}, null, null, null)) {
+            while (c != null && c.moveToNext()) {
+                String id = c.getString(0);
+                String name = c.getString(1);
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(2))) {
+                    if (depth < 4) listTxt(id, rel.isEmpty() ? name : rel + "/" + name, out, depth + 1);
+                } else if (name.toLowerCase().endsWith(".txt") && !name.startsWith("_")) {
+                    out.put(new JSONObject().put("id", id).put("name", name).put("dir", rel));
+                }
+            }
+        }
+    }
+
+    private String relDir(String path) {
+        StringBuilder b = new StringBuilder();
+        for (String p : path.split("/")) {
+            String s = safe(p);
+            if (s.isEmpty() || s.equals(".") || s.equals("..")) continue;
+            b.append(b.length() > 0 ? "/" : "").append(s);
+        }
+        return b.toString();
     }
 
     // ---------------------------------------------------------------- JS híd
@@ -364,6 +427,54 @@ public class MainActivity extends Activity {
         public boolean fileExists(String sub, String name) {
             try {
                 return exists(sub, name);
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void pickFolder() {
+            runOnUiThread(() -> {
+                try {
+                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER);
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "Nincs mappaválasztó", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String readDoc(String id) {
+            try {
+                byte[] data = readAll(getContentResolver().openInputStream(
+                        DocumentsContract.buildDocumentUriUsingTree(tree, id)));
+                String s = new String(data, StandardCharsets.UTF_8);
+                if (s.indexOf('\uFFFD') >= 0) s = new String(data, Charset.forName("windows-1250"));
+                return s.startsWith("\uFEFF") ? s.substring(1) : s;
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public String saveRel(String dir, String name, String content) {
+            JSONObject o = new JSONObject();
+            try {
+                try {
+                    String p = writeInto(dirPart("") + "/" + relDir(dir), name, content);
+                    o.put("ok", true).put("path", p);
+                } catch (Exception e) {
+                    o.put("ok", false).put("err", String.valueOf(e.getMessage()));
+                }
+            } catch (Exception ignored) {
+            }
+            return o.toString();
+        }
+
+        @JavascriptInterface
+        public boolean existsRel(String dir, String name) {
+            try {
+                return existsIn(dirPart("") + "/" + relDir(dir), name);
             } catch (Exception e) {
                 return false;
             }

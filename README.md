@@ -7,6 +7,7 @@ Android app dalszövegek TXT-be mentéséhez.
 - **Egy dal:** a dal linkjéből előnézet, javítás, mentés.
 - Mentés helye: `Documents/Dalszövegek/<Előadó>/` (a beállításokban módosítható), UTF-8 kódolással.
 - Opcionális cirill → latin átírás.
+- **Akkordos csere:** mappa kiválasztása → akkordok a pesmarica.rs / tacnaharmonija.rs oldalról a saját szövegre illesztve, mentés: `Documents/Dalszövegek/Akkordos/<mappa>/`.
 
 Csak saját, zenekari használatra.
 
